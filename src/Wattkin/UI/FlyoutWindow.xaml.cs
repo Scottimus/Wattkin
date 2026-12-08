@@ -626,13 +626,12 @@ public partial class FlyoutWindow : Window
 
     private void ShowBanner(HardwareState state)
     {
-        (string? text, _bannerAction) = (App.Current.Hardware.LegacyGt62vr, Elevation.IsElevated, state) switch
+        (string? text, _bannerAction) = (Elevation.IsElevated, state) switch
         {
-            (true, _, _) => ("GT62VR compatibility mode. Fan RPM uses MSI WMI. Keyboard lighting uses the SteelSeries USB controller.", BannerAction.None),
-            (_, false, _) => ("Monitoring works now. Battery limits, profiles, fans and keyboard need administrator rights.", BannerAction.Elevate),
-            (_, _, { MsiSoftwareRunning: true }) => ("MSI Center is still running and can overwrite these settings. Close or uninstall it.", BannerAction.ShowMsiHelp),
+            (false, _) => ("Monitoring works now. Battery limits, profiles, fans and keyboard need administrator rights.", BannerAction.Elevate),
+            (_, { MsiSoftwareRunning: true }) => ("MSI Center is still running and can overwrite these settings. Close or uninstall it.", BannerAction.ShowMsiHelp),
             // Hardware controls are off: a one-click report is what someone needs to help.
-            (_, _, { Problem: { } problem, CanWrite: false }) => (problem, BannerAction.SaveReport),
+            (_, { Problem: { } problem, CanWrite: false }) => (problem, BannerAction.SaveReport),
             _ => ((string?)null, BannerAction.None),
         };
 

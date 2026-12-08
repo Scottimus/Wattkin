@@ -29,7 +29,7 @@ public sealed record HardwareState(
     bool MsiSoftwareRunning,
     EcCapabilities? Caps = null)
 {
-    public static HardwareState Initial(string problem) =>
+    public static HardwareState Initial(string? problem) =>
         new(false, problem, null, null, false, null, null, null, null, null, null, null, null, null, null, "", null, "", false);
 }
 
@@ -168,7 +168,7 @@ public sealed partial class HardwareService : IDisposable
                 Log.Warn($"Couldn't register the GT62VR fan sensor interface: {schemaError}");
             }
             _monitor.Sensors = LegacyGt62vrSensors.Open();
-            State = HardwareState.Initial(schemaError is null ? "GT62VR legacy WMI fan monitoring" : "GT62VR fan monitoring unavailable");
+            State = HardwareState.Initial(schemaError is null ? null : "GT62VR fan monitoring unavailable");
             _monitor.Poke();
             StateChanged?.Invoke();
             return;
