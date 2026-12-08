@@ -90,6 +90,7 @@ public sealed class SystemMonitor : IDisposable
     public Func<int> ChargeTarget { get; set; } = () => 100;
 
     public IEcSensorSource? Sensors { get; set; }
+    internal bool IncludeActiveDgpuInEstimate { get; set; }
 
     public void Start()
     {
@@ -239,25 +240,27 @@ public sealed class SystemMonitor : IDisposable
     }
 
     /// <summary>
-    /// The RTX is only asked for its power while the scheduler counters show it working and Windows
-    /// reports it powered: asking a sleeping RTX anything wakes it (and then it draws ~8 W idling).
+    /// Avoid NVML on a sleeping GPU. Most models only need it while a window shows a working GPU.
     /// </summary>
-    private IReadOnlyList<GpuLoad> WithWatts(IReadOnlyList<GpuLoad> gpus, double? integratedWatts, DateTime now)
+    private double? ReadDiscreteWatts(IReadOnlyList<GpuLoad> gpus, DateTime now)
     {
-        var busy = gpus.Any(g => g.Adapter.Discrete && g.Percent >= 1);
-        if (busy)
+        var needPower = (IncludeActiveDgpuInEstimate && _dgpu.State == DgpuState.Active)
+            || gpus.Any(g => g.Adapter.Discrete && g.Percent >= 1);
+        if (needPower)
         {
-            _dgpu = DiscreteGpu.Query(); // cheap, and doesn't touch the GPU
-            _dgpuReadUtc = now;
+            if (_dgpuReadUtc != now)
+            {
+                _dgpu = DiscreteGpu.Query();
+                _dgpuReadUtc = now;
+            }
+            if (_dgpu.State == DgpuState.Active)
+            {
+                return _nvidia.Read(now);
+            }
         }
 
-        var discreteWatts = busy && _dgpu.State == DgpuState.Active ? _nvidia.Read(now) : null;
-        if (!busy)
-        {
-            _nvidia.ReleaseIfIdle(now);
-        }
-
-        return [.. gpus.Select(g => g with { Watts = g.Adapter.Discrete ? discreteWatts : integratedWatts })];
+        _nvidia.ReleaseIfIdle(now);
+        return null;
     }
 
     private Snapshot Sample(bool fast, bool processes, TimeSpan interval)
@@ -310,11 +313,17 @@ public sealed class SystemMonitor : IDisposable
 
         var cpu = ReadCpu(detail, out var packageWatts);
 
-        // Before the power model: on the charger, the charger number includes the RTX's own reading.
-        IReadOnlyList<GpuLoad> gpus = detail ? WithWatts(ReadGpus(now), cpu.GraphicsWatts, now) : [];
+        IReadOnlyList<GpuLoad> gpus = detail ? ReadGpus(now) : [];
+        var discreteWatts = ReadDiscreteWatts(gpus, now);
+        if (detail)
+        {
+            gpus = [.. gpus.Select(g => g with { Watts = g.Adapter.Discrete ? discreteWatts : cpu.GraphicsWatts })];
+        }
         var reading = _battery.ReadStatus();
-        var power = Power.Update(now, reading, BatteryInfo?.FullChargedCapacityMWh, packageWatts, ChargeTarget(), _dgpu.State == DgpuState.Active,
-            gpus.FirstOrDefault(g => g.Adapter.Discrete)?.Watts);
+        var gpuMayDrawPower = _dgpu.State == DgpuState.Active
+            || (IncludeActiveDgpuInEstimate && _dgpu.State == DgpuState.Unknown);
+        var power = Power.Update(now, reading, BatteryInfo?.FullChargedCapacityMWh, packageWatts, ChargeTarget(),
+            gpuMayDrawPower, discreteWatts, IncludeActiveDgpuInEstimate);
 
         EcSensors? sensors = null;
         double? thermal = null;

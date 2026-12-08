@@ -5,8 +5,7 @@ namespace Wattkin.Hardware;
 /// <summary>
 /// The RTX's own power sensor, through NVIDIA's management library (nvml.dll, installed with the driver).
 ///
-/// Any NVML call powers a sleeping GPU up, so <see cref="Read"/> is only for when Windows' scheduler
-/// counters already show the GPU doing work, and the library is unloaded again once it's idle.
+/// An NVML call can wake a sleeping GPU. Call <see cref="Read"/> only when Windows reports the GPU powered.
 /// Measured on the Prestige 16 Studio (RTX 4050): one query keeps the RTX awake about a second, and the
 /// first reading after it powers up can be garbage (590 W), so implausible values are dropped.
 /// </summary>
@@ -26,7 +25,7 @@ internal sealed unsafe class NvidiaPower : IDisposable
     /// <summary>No NVML, or the GPU has no power sensor: stop trying.</summary>
     private bool _unavailable;
 
-    /// <summary>Watts the RTX draws now; call only while it's awake and busy.</summary>
+    /// <summary>Watts the NVIDIA GPU draws now. Call only while it is already powered.</summary>
     public double? Read(DateTime nowUtc)
     {
         if (_unavailable || (_library == 0 && !Load()))

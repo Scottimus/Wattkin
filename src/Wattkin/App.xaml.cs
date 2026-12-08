@@ -21,6 +21,7 @@ public partial class App : Application
     private bool _exiting;
     private bool _restarting;
     private double? _lastSavedRest;
+    private int _lastSavedRestSamples;
     private long _lastLearnedSaveTicks;
 
     public static new App Current => (App)Application.Current;
@@ -117,12 +118,14 @@ public partial class App : Application
         Store = new SettingsStore(readOnly: !owner);
         Monitor = new SystemMonitor(Store.Current.LearnedRestOfSystemWatts, Store.Current.LearnedRestOfSystemSamples);
         Hardware = new HardwareService(Store, Monitor, controlsHardware: owner);
+        Monitor.IncludeActiveDgpuInEstimate = owner && !_previewOnly && Hardware.LegacyGt62vr;
         Hardware.Osd += message => Dispatcher.BeginInvoke(() => ShowOsd(message));
         Hardware.OpenRequested += () => Dispatcher.BeginInvoke(ToggleFlyout);
         Screen = new ScreenBrightness(Store, controls: owner && !_previewOnly);
         Screen.Osd += message => Dispatcher.BeginInvoke(() => ShowOsd(message));
         Monitor.Updated += OnSnapshot;
         _lastSavedRest = Store.Current.LearnedRestOfSystemWatts;
+        _lastSavedRestSamples = Store.Current.LearnedRestOfSystemSamples;
 
         if (renderFolder is not null)
         {
@@ -520,18 +523,22 @@ public partial class App : Application
     /// <summary>Saves the learned rest-of-system draw only when it has moved meaningfully.</summary>
     private void SaveLearned(bool force)
     {
-        if (Monitor.Power.RestOfSystemWatts is not { } rest || (!force && _lastSavedRest is { } saved && Math.Abs(saved - rest) < 0.1)
-            || (!force && _lastSavedRest is not null && Environment.TickCount64 - _lastLearnedSaveTicks < 600_000))
+        var samples = Monitor.Power.RestOfSystemSamples;
+        var calibrationCheckpoint = Monitor.IncludeActiveDgpuInEstimate
+            && _lastSavedRestSamples < PowerModel.BaselineSampleCount && samples / 15 > _lastSavedRestSamples / 15;
+        if (Monitor.Power.RestOfSystemWatts is not { } rest || (!force && !calibrationCheckpoint
+            && _lastSavedRest is { } saved && (Math.Abs(saved - rest) < 0.1 || Environment.TickCount64 - _lastLearnedSaveTicks < 600_000)))
         {
             return;
         }
 
         _lastSavedRest = rest;
+        _lastSavedRestSamples = samples;
         _lastLearnedSaveTicks = Environment.TickCount64;
         Store.Update(s =>
         {
             s.LearnedRestOfSystemWatts = rest;
-            s.LearnedRestOfSystemSamples = Monitor.Power.RestOfSystemSamples;
+            s.LearnedRestOfSystemSamples = samples;
         });
     }
 

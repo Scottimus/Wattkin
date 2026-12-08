@@ -105,6 +105,49 @@ public class PowerModelTests
     }
 
     [Fact]
+    public void LearnsWithMeasuredGpuPowerAndAddsItToTheAcEstimateOnce()
+    {
+        var model = new PowerModel();
+        for (var i = 0; i < 80; i++)
+        {
+            model.Update(T0.AddSeconds(i), OnBattery(40, 30), 60_000, 10, 80,
+                dgpuActive: true, dgpuWatts: 12, includeActiveDgpuInEstimate: true);
+        }
+
+        Assert.True(model.RestOfSystemSamples >= 60);
+        Assert.Equal(8, model.RestOfSystemWatts!.Value, 2);
+
+        var plugged = model.Update(T0.AddSeconds(81), OnCharger(40, 20), 60_000, 12, 80,
+            dgpuActive: true, dgpuWatts: 25, includeActiveDgpuInEstimate: true);
+        Assert.Equal(PowerSource.AcEstimated, plugged.Source);
+        Assert.Equal(45, plugged.SystemWatts!.Value, 2);
+        Assert.Equal(65, plugged.ChargerWatts!.Value, 2);
+
+        var missingGpu = model.Update(T0.AddSeconds(82), OnCharger(40, 20), 60_000, 12, 80,
+            dgpuActive: true, includeActiveDgpuInEstimate: true);
+        Assert.Equal(PowerSource.AcCpuOnly, missingGpu.Source);
+        Assert.Equal(12, missingGpu.SystemWatts!.Value, 2);
+        Assert.Null(missingGpu.ChargerWatts);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    [InlineData(25.0)]
+    [InlineData(100.0)]
+    public void SkipsBaselineSamplesWhenGpuPowerCannotExplainTheDischarge(double? gpuWatts)
+    {
+        var model = new PowerModel();
+        for (var i = 0; i < 80; i++)
+        {
+            model.Update(T0.AddSeconds(i), OnBattery(40, 30), 60_000, 10, 80,
+                dgpuActive: true, dgpuWatts: gpuWatts, includeActiveDgpuInEstimate: true);
+        }
+
+        Assert.Equal(0, model.RestOfSystemSamples);
+    }
+
+    [Fact]
     public void OnChargerWithoutLearningReportsCpuOnly()
     {
         var model = new PowerModel();

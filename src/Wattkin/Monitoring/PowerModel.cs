@@ -5,7 +5,7 @@ public enum PowerSource
 {
     /// <summary>Running on battery: battery discharge rate is the whole laptop's draw.</summary>
     BatteryMeasured,
-    /// <summary>On the charger: CPU package power + learned rest-of-system draw.</summary>
+    /// <summary>On the charger: CPU package power + learned rest-of-system draw, plus continuously measured GPU power where available.</summary>
     AcEstimated,
     /// <summary>On the charger and not enough data yet to estimate the rest of the system.</summary>
     AcCpuOnly,
@@ -47,10 +47,12 @@ public sealed record BatterySession(DateTime StartedUtc, TimeSpan Duration, doub
 /// </summary>
 public sealed class PowerModel
 {
+    internal const int BaselineSampleCount = 60;
     private const double OffsetTauSeconds = 300;
     private const double PackageTauSeconds = 10;
     private const double MaxPlausibleBatteryWatts = 200;
     private double? _packageEma;
+    private double? _dgpuEma;
     private static readonly TimeSpan MinimumSessionForAverage = TimeSpan.FromMinutes(3);
 
     // Time estimates average the draw over the last 10 minutes in 30-second slices, so a burst of work or
@@ -73,7 +75,7 @@ public sealed class PowerModel
     private DateTime? _sessionStartUtc;
     private double? _sessionStartWh;
 
-    /// <summary>Learned laptop draw excluding the CPU package (display, SSD, RAM, Wi-Fi, ...).</summary>
+    /// <summary>Learned laptop draw excluding the CPU package and dedicated GPU (display, SSD, RAM, Wi-Fi, ...).</summary>
     public double? RestOfSystemWatts { get; private set; }
 
     /// <summary>Number of on-battery samples behind <see cref="RestOfSystemWatts"/>.</summary>
@@ -86,12 +88,11 @@ public sealed class PowerModel
     }
 
     /// <param name="chargeTargetPercent">Where charging will stop (the charge limit).</param>
-    /// <param name="dgpuActive">A powered dGPU draws power RAPL does not see; don't learn from those samples.</param>
-    /// <param name="dgpuWatts">
-    /// The dGPU's own reading while it's working and a window is open, else null. Only the charger number
-    /// adds it: in the system estimate it would come and go with the windows.
-    /// </param>
-    public PowerState Update(DateTime nowUtc, BatteryReading? battery, double? fullMWh, double? cpuPackageWatts, int chargeTargetPercent, bool dgpuActive, double? dgpuWatts = null)
+    /// <param name="dgpuActive">Whether the dedicated GPU may be drawing power the CPU reading does not cover.</param>
+    /// <param name="dgpuWatts">The dedicated GPU's measured draw, when reported.</param>
+    /// <param name="includeActiveDgpuInEstimate">Use continuous GPU measurements for battery learning and the AC estimate.</param>
+    public PowerState Update(DateTime nowUtc, BatteryReading? battery, double? fullMWh, double? cpuPackageWatts,
+        int chargeTargetPercent, bool dgpuActive, double? dgpuWatts = null, bool includeActiveDgpuInEstimate = false)
     {
         var dt = _lastSampleUtc is { } last ? Math.Clamp((nowUtc - last).TotalSeconds, 0.05, 60) : 1.0;
         _lastSampleUtc = nowUtc;
@@ -115,6 +116,8 @@ public sealed class PowerModel
         var charging = b.State.HasFlag(BatteryPowerState.Charging);
         var discharging = b.State.HasFlag(BatteryPowerState.Discharging);
         var rateW = b.RateMW / 1000.0;
+        var validGpuWatts = dgpuWatts is > 0 and < MaxPlausibleBatteryWatts ? dgpuWatts : null;
+        var trackedGpuWatts = includeActiveDgpuInEstimate && dgpuActive ? validGpuWatts : null;
 
         // The gauge reports nonsense for a moment when the power source changes (seen on this laptop:
         // ~1,060 W right after unplugging). No laptop battery moves more than ~200 W: treat as unknown.
@@ -131,6 +134,7 @@ public sealed class PowerModel
         {
             // Plug/unplug: readings and averages from the other power source are meaningless.
             _wattsNow = null;
+            _dgpuEma = null;
             _slices.Clear();
             _sliceWh = _sliceHours = 0;
             if (!onAc)
@@ -155,13 +159,27 @@ public sealed class PowerModel
             systemWatts = -rateW.Value;
 
             // The battery gauge averages over several seconds; RAPL is near-instant. Learn only while
-            // the package is steady (compared with its own smoothed value) so bursts don't bias it,
-            // and keep low readings (clamped at 0) instead of dropping them.
-            if (cpuPackageWatts is { } pkg && _packageEma is { } avg && !dgpuActive && Math.Abs(pkg - avg) < 1.5)
+            // the measured components are steady so bursts don't bias the baseline.
+            _dgpuEma = trackedGpuWatts is { } gpu
+                ? (_dgpuEma is { } previous ? Ema(previous, gpu, dt, PackageTauSeconds) : gpu)
+                : null;
+            double? gpuBaselineWatts = dgpuActive ? null : 0;
+            if (trackedGpuWatts is { } measuredGpu && _dgpuEma is { } gpuAverage
+                && Math.Abs(measuredGpu - gpuAverage) < 2 && nowUtc - _sessionStartUtc >= TimeSpan.FromSeconds(10))
             {
-                var rest = Math.Clamp(systemWatts.Value - avg, 0, 30);
-                RestOfSystemWatts = RestOfSystemWatts is { } prior ? Ema(prior, rest, dt, OffsetTauSeconds) : rest;
-                RestOfSystemSamples++;
+                gpuBaselineWatts = gpuAverage;
+            }
+
+            if (cpuPackageWatts is { } pkg && _packageEma is { } avg && Math.Abs(pkg - avg) < 1.5
+                && gpuBaselineWatts is { } gpuDraw)
+            {
+                var remainingDraw = systemWatts.Value - avg - gpuDraw;
+                if (!dgpuActive || remainingDraw is >= 0 and <= 30)
+                {
+                    var rest = Math.Clamp(remainingDraw, 0, 30);
+                    RestOfSystemWatts = RestOfSystemWatts is { } prior ? Ema(prior, rest, dt, OffsetTauSeconds) : rest;
+                    RestOfSystemSamples++;
+                }
             }
         }
         else if (!onAc)
@@ -172,9 +190,11 @@ public sealed class PowerModel
         }
         else if (cpuPackageWatts is { } pkg)
         {
-            var learned = RestOfSystemSamples >= 60 ? RestOfSystemWatts : null;
+            var canEstimate = RestOfSystemSamples >= BaselineSampleCount
+                && (!includeActiveDgpuInEstimate || !dgpuActive || trackedGpuWatts.HasValue);
+            var learned = canEstimate ? RestOfSystemWatts : null;
             source = learned is null ? PowerSource.AcCpuOnly : PowerSource.AcEstimated;
-            systemWatts = pkg + (learned ?? 0);
+            systemWatts = learned is { } rest ? pkg + rest + (trackedGpuWatts ?? 0) : pkg;
         }
         else
         {
@@ -184,11 +204,11 @@ public sealed class PowerModel
 
         // The charger gives the laptop's draw plus what goes into the battery. At the limit that's just the
         // draw; running from the battery while plugged in, the battery covers it. CPU-only would read far too low.
-        // The rest is learned with the dGPU asleep, so a working dGPU's own reading comes on top.
+        // On models that don't continuously measure the dGPU, add a GPU reading only to the charger number.
         double? chargerWatts = null;
         if (source == PowerSource.AcEstimated && systemWatts is { } estimate)
         {
-            var laptop = estimate + (dgpuWatts is { } g && double.IsFinite(g) && g > 0 ? g : 0);
+            var laptop = estimate + (includeActiveDgpuInEstimate ? 0 : validGpuWatts ?? 0);
             chargerWatts = !charging && !discharging ? laptop : rateW is { } batteryW ? Math.Max(0, laptop + batteryW) : null;
         }
 
