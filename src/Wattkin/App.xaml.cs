@@ -16,6 +16,7 @@ public partial class App : Application
     internal const string InstanceName = @"Local\Wattkin";
 
     private SingleInstance? _single;
+    private HomeAssistantPower? _homeAssistantPower;
     private bool _previewOnly;
     private bool _exiting;
     private bool _restarting;
@@ -139,6 +140,10 @@ public partial class App : Application
 
         TaskbarMessages.AllowFromExplorer();
         _tray = new TrayIcon();
+        if (owner && !_previewOnly)
+        {
+            _homeAssistantPower = HomeAssistantPower.Start(() => Monitor.Latest);
+        }
         Monitor.Start();
         Screen.Start();
         Task.Run(() =>
@@ -417,6 +422,7 @@ public partial class App : Application
     private void OnSessionEnding()
     {
         Screen.OnSessionEnding(); // the next start begins at normal brightness
+        _homeAssistantPower?.Stop();
         Hardware.OnShutdown();
         BatteryLog.Flush();
         SaveLearned(force: true);
@@ -701,6 +707,7 @@ public partial class App : Application
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         });
         Step("updates", () => _updater?.Dispose());
+        Step("Home Assistant", () => _homeAssistantPower?.Stop());
         Step("screen", () => Screen.Dispose(restoreScreen: !_restarting));
         Step("hardware", Hardware.Dispose);
         Step("monitor", Monitor.Dispose);
