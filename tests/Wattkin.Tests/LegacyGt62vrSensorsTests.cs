@@ -24,8 +24,8 @@ public sealed class LegacyGt62vrSensorsTests
         });
 
         var snapshot = Assert.IsType<Wattkin.Monitoring.EcSensors>(source.ReadSensors());
-        Assert.Equal(2390, snapshot.Fan1Rpm);
-        Assert.Equal(1912, snapshot.Fan2Rpm);
+        Assert.Equal(2400, snapshot.Fan1Rpm);
+        Assert.Equal(1920, snapshot.Fan2Rpm);
         Assert.Equal(new[] { 3, 2, 3, 5, 4, 5 }, requests);
     }
 

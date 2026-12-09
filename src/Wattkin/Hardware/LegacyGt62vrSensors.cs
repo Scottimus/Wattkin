@@ -55,7 +55,8 @@ internal sealed class LegacyGt62vrSensors(Func<int, byte?> read) : IEcSensorSour
         }
 
         var period = (hi << 8) | lo;
-        var rpm = period > 0 ? 478_000 / period : 0;
+        // Two pulses per revolution, with the period measured in 62.5 microsecond ticks.
+        var rpm = period > 0 ? 480_000 / period : 0;
         return rpm is >= 200 and <= 8000 ? rpm : null;
     }
 
