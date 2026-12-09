@@ -98,6 +98,8 @@ To stop reporting, rename `%LOCALAPPDATA%\Wattkin\home-assistant.json` and resta
 | Other recent MSI laptops, including those known to the Linux [msi-ec](https://github.com/BeardOverflow/msi-ec) project | Everything the laptop supports, after a safety check at startup |
 | Older MSI laptops, the newest MSI laptops (firmware interface version 3), and other brands | Watts, battery and system readings, without hardware controls |
 
+On the GT62VR 6RE, **Expert settings → Debug → Fans** shows the BIOS-reported performance and fan mode values alongside fan RPM. The values are shown as firmware codes because the mode names can vary by model. [Ayr's legacy WMI map](https://github.com/octopols/ayr/blob/696751a/docs/how-it-works.md#where-each-setting-lives-v1) documents the two mode fields.
+
 If you try Wattkin on another MSI laptop, please [open an issue](https://github.com/CoppingEthan/Wattkin/issues/new/choose) with a diagnostics report. When hardware controls aren't available, the flyout has a button that saves one to your desktop.
 
 ## How it works

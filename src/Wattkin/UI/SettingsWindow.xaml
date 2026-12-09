@@ -411,6 +411,7 @@
                         <StackPanel>
                             <TextBlock Text="Fans" Style="{StaticResource Lc.Section}" />
                             <TextBlock x:Name="DebugFansNow" FontFamily="{DynamicResource Lc.Mono}" FontSize="12.5" Margin="0,0,0,4" />
+                            <TextBlock x:Name="DebugFirmwareModes" Style="{StaticResource Lc.Label}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,4" />
                             <TextBlock x:Name="DebugTopSpeed" Style="{StaticResource Lc.Label}" Margin="0,0,0,10" />
                             <TextBlock Text="Force the fans" Style="{StaticResource Lc.Label}" Margin="0,0,0,6" />
                             <WrapPanel x:Name="FanForcePanel" Margin="0,0,0,8" />

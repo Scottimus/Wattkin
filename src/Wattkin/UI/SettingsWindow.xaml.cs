@@ -531,6 +531,10 @@ public partial class SettingsWindow : Window
         DebugFansNow.Text = s.Sensors is { } sensors
             ? $"Fan 1 {Fmt.Rpm(sensors.Fan1Rpm),7} rpm   Fan 2 {Fmt.Rpm(sensors.Fan2Rpm),7} rpm   CPU {Fmt.Temp(sensors.CpuTempC)}   GPU {Fmt.Temp(sensors.GpuTempC)}"
             : Elevation.IsElevated ? "Reading…" : "Fan speeds need administrator rights.";
+        static string Mode(byte? value) => value is { } raw ? $"0x{raw:X2}" : "unavailable";
+        ShowStatus(DebugFirmwareModes, App.Current.Hardware.LegacyGt62vr
+            ? $"Firmware modes (read-only) · Performance {Mode(s.Sensors?.FirmwarePerformanceMode)} · Fan {Mode(s.Sensors?.FirmwareFanMode)}"
+            : "");
         DebugTopSpeed.Text = settings.FanTopSpeedMeasuredUtc is { } measured
             ? $"Top speed {Fmt.Rpm(settings.Fan1MaxRpm)} / {Fmt.Rpm(settings.Fan2MaxRpm)} rpm, measured {measured.ToLocalTime():d MMM HH:mm}."
             : settings.Fan1MaxRpm is not null || settings.Fan2MaxRpm is not null

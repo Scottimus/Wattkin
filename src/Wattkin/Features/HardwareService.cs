@@ -167,6 +167,10 @@ public sealed partial class HardwareService : IDisposable
             {
                 Log.Warn($"Couldn't register the GT62VR fan sensor interface: {schemaError}");
             }
+            if (_controls && WmiSchema.EnsureLegacySystemRegistered() is { } modeError)
+            {
+                Log.Warn($"Couldn't register the GT62VR firmware mode interface: {modeError}");
+            }
             _monitor.Sensors = LegacyGt62vrSensors.Open();
             State = HardwareState.Initial(schemaError is null ? null : "GT62VR fan monitoring unavailable");
             _monitor.Poke();

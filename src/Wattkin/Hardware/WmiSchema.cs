@@ -21,10 +21,12 @@ public static class WmiSchema
     public const string PackageClass = "Wattkin_MsiPackage32";
     public const string EventClass = "Wattkin_MsiEvent";
     internal const string LegacyApClass = "Wattkin_MsiLegacyAp";
+    internal const string LegacySystemClass = "Wattkin_MsiLegacySystem";
 
     /// <summary>Changes whenever the text below does, so an older registration is replaced.</summary>
     private const string Version = "Wattkin MSI interface v1";
     private const string LegacyVersion = "Wattkin MSI legacy tachometers v1";
+    private const string LegacySystemVersion = "Wattkin MSI legacy firmware modes v1";
 
     private const string LegacyMof = $$"""
         #pragma namespace("\\\\.\\root\\WMI")
@@ -35,6 +37,18 @@ public static class WmiSchema
             [key, read] string InstanceName;
             [read] boolean Active;
             [WmiDataId(1), read] uint8 ApByte;
+        };
+        """;
+
+    private const string LegacySystemMof = $$"""
+        #pragma namespace("\\\\.\\root\\WMI")
+
+        [WMI, dynamic: ToInstance, provider("WmiProv"), Locale("MS\\0x409"), Description("{{LegacySystemVersion}}"), guid("{A1753D7B-B621-DE4A-B41A-55716A0ECE7A}")]
+        class {{LegacySystemClass}}
+        {
+            [key, read] string InstanceName;
+            [read] boolean Active;
+            [WmiDataId(1), read] uint8 SystemByte;
         };
         """;
 
@@ -93,6 +107,10 @@ public static class WmiSchema
         ? null
         : Compile(LegacyMof);
 
+    internal static string? EnsureLegacySystemRegistered() => IsRegistered(LegacySystemClass, LegacySystemVersion)
+        ? null
+        : Compile(LegacySystemMof);
+
     /// <summary>Registers the classes when they're missing or out of date. Needs administrator rights. Returns an error, or null.</summary>
     public static string? EnsureRegistered()
     {
@@ -124,7 +142,7 @@ public static class WmiSchema
     /// <summary>Removes Wattkin's classes (uninstall). MSI's own classes, if any, are left alone.</summary>
     public static void Remove()
     {
-        foreach (var name in new[] { AcpiClass, EventClass, PackageClass, LegacyApClass })
+        foreach (var name in new[] { AcpiClass, EventClass, PackageClass, LegacyApClass, LegacySystemClass })
         {
             try
             {

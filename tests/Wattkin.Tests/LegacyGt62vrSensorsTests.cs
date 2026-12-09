@@ -35,4 +35,32 @@ public sealed class LegacyGt62vrSensorsTests
         Queue<byte?> bytes = new(new byte?[] { 1, 200, 0, 0, null, 0 });
         Assert.Null(new LegacyGt62vrSensors(_ => bytes.Dequeue()).ReadSensors());
     }
+
+    [Fact]
+    public void ReadsOnlyTheTwoFirmwareModeInstancesEvenWhenFanRpmIsMissing()
+    {
+        var requests = new List<int>();
+        var source = new LegacyGt62vrSensors(_ => null, index =>
+        {
+            requests.Add(index);
+            return index switch { 7 => 0x80, 9 => 0x8D, _ => throw new ArgumentOutOfRangeException(nameof(index)) };
+        });
+
+        var snapshot = Assert.IsType<Wattkin.Monitoring.EcSensors>(source.ReadSensors());
+        Assert.Equal((byte)0x80, snapshot.FirmwarePerformanceMode);
+        Assert.Equal((byte)0x8D, snapshot.FirmwareFanMode);
+        Assert.Null(snapshot.Fan1Rpm);
+        Assert.Equal(new[] { 7, 9 }, requests);
+    }
+
+    [Fact]
+    public void KeepsFanReadingsIfFirmwareModesAreUnavailable()
+    {
+        var source = new LegacyGt62vrSensors(index => index == 2 ? (byte)200 : (byte)0, _ => null);
+
+        var snapshot = Assert.IsType<Wattkin.Monitoring.EcSensors>(source.ReadSensors());
+        Assert.Equal(2400, snapshot.Fan1Rpm);
+        Assert.Null(snapshot.FirmwarePerformanceMode);
+        Assert.Null(snapshot.FirmwareFanMode);
+    }
 }

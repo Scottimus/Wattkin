@@ -22,7 +22,8 @@ public sealed record MemoryStat(ulong TotalBytes, ulong UsedBytes, uint LoadPerc
 public sealed record GpuLoad(GpuAdapter Adapter, double Percent, double? Watts = null);
 
 /// <summary>Sensors that need the EC (administrator). Null fields mean not available.</summary>
-public sealed record EcSensors(int? CpuTempC, int? GpuTempC, int? Fan1Rpm, int? Fan2Rpm);
+public sealed record EcSensors(int? CpuTempC, int? GpuTempC, int? Fan1Rpm, int? Fan2Rpm,
+    byte? FirmwarePerformanceMode = null, byte? FirmwareFanMode = null);
 
 public sealed record Snapshot(
     DateTime TimestampUtc,
